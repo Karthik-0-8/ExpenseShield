@@ -1,0 +1,204 @@
+services:
+
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: es-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  expense-db:
+    image: postgres:16-alpine
+    container_name: es-expense-db
+    environment:
+      POSTGRES_DB: expensedb
+      POSTGRES_USER: expense_user
+      POSTGRES_PASSWORD: expense_pass
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expense_user -d expensedb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - expense-db-data:/var/lib/postgresql/data
+
+  policy-db:
+    image: postgres:16-alpine
+    container_name: es-policy-db
+    environment:
+      POSTGRES_DB: policydb
+      POSTGRES_USER: policy_user
+      POSTGRES_PASSWORD: policy_pass
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U policy_user -d policydb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - policy-db-data:/var/lib/postgresql/data
+
+  approval-db:
+    image: postgres:16-alpine
+    container_name: es-approval-db
+    environment:
+      POSTGRES_DB: approvaldb
+      POSTGRES_USER: approval_user
+      POSTGRES_PASSWORD: approval_pass
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U approval_user -d approvaldb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - approval-db-data:/var/lib/postgresql/data
+
+  reimbursement-db:
+    image: postgres:16-alpine
+    container_name: es-reimbursement-db
+    environment:
+      POSTGRES_DB: reimbursementdb
+      POSTGRES_USER: reimb_user
+      POSTGRES_PASSWORD: reimb_pass
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reimb_user -d reimbursementdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - reimbursement-db-data:/var/lib/postgresql/data
+
+  # ── Business Services ──────────────────────────────────────────────────────
+
+  policy-service:
+    build:
+      context: ./policy-service
+    container_name: es-policy-service
+    ports:
+      - "8082:8082"
+      - "9090:9090"
+    environment:
+      DB_URL: jdbc:postgresql://policy-db:5432/policydb
+      DB_USER: policy_user
+      DB_PASS: policy_pass
+    depends_on:
+      policy-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  expense-service:
+    build:
+      context: ./expense-service
+    container_name: es-expense-service
+    ports:
+      - "8081:8081"
+    environment:
+      DB_URL: jdbc:postgresql://expense-db:5432/expensedb
+      DB_USER: expense_user
+      DB_PASS: expense_pass
+      RABBITMQ_HOST: rabbitmq
+      POLICY_SERVICE_GRPC_HOST: policy-service
+      POLICY_SERVICE_GRPC_PORT: 9090
+    depends_on:
+      expense-db:
+        condition: service_healthy
+      policy-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      replicas: 2
+
+  approval-service:
+    build:
+      context: ./approval-service
+    container_name: es-approval-service
+    ports:
+      - "8083:8083"
+    environment:
+      DB_URL: jdbc:postgresql://approval-db:5432/approvaldb
+      DB_USER: approval_user
+      DB_PASS: approval_pass
+      RABBITMQ_HOST: rabbitmq
+      EXPENSE_SERVICE_URL: http://expense-service:8081
+    depends_on:
+      approval-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  reimbursement-service:
+    build:
+      context: ./reimbursement-service
+    container_name: es-reimbursement-service
+    ports:
+      - "8084:8084"
+    environment:
+      DB_URL: jdbc:postgresql://reimbursement-db:5432/reimbursementdb
+      DB_USER: reimb_user
+      DB_PASS: reimb_pass
+      RABBITMQ_HOST: rabbitmq
+      EXPENSE_SERVICE_URL: http://expense-service:8081
+    depends_on:
+      reimbursement-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: es-gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - expense-service
+      - policy-service
+      - approval-service
+      - reimbursement-service
+
+volumes:
+  rabbitmq-data:
+  expense-db-data:
+  policy-db-data:
+  approval-db-data:
+  reimbursement-db-data:

@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+option java_package = "com.expenseshield.contracts";
+option java_outer_classname = "PolicyEvaluationProto";
+option java_multiple_files = true;
+
+package policyevaluation;
+
+service PolicyEvaluationService {
+  rpc EvaluateExpense (ExpenseEvaluationRequest) returns (ExpenseEvaluationResponse);
+}
+
+message ExpenseEvaluationRequest {
+  string expense_id       = 1;
+  string employee_id      = 2;
+  string category         = 3;
+  string amount_inr       = 4; // BigDecimal serialised as string
+  string receipt_reference = 5;
+}
+
+message ExpenseEvaluationResponse {
+  string outcome = 1; // ELIGIBLE | FLAGGED | REJECTED
+  string reason  = 2; // empty when ELIGIBLE
+}

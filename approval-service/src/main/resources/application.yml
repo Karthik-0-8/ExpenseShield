@@ -1,0 +1,27 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: approval-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/approvaldb}
+    username: ${DB_USER:approval_user}
+    password: ${DB_PASS:approval_pass}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASS:guest}
+
+expense-service:
+  url: ${EXPENSE_SERVICE_URL:http://localhost:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
