@@ -34,7 +34,7 @@ public class PolicyRuleRepository {
     }
 
     public Optional<PolicyRule> findById(UUID id) {
-        var params = new MapSqlParameterSource("id", id.toString());
+        var params = new MapSqlParameterSource("id", id);
         var results = jdbc.query("SELECT * FROM policy_rules WHERE id = :id", params, ROW_MAPPER);
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
     }
@@ -56,7 +56,7 @@ public class PolicyRuleRepository {
                   SET category = :category, max_amount_inr = :maxAmount, active = :active, updated_at = now()
                 """,
                 new MapSqlParameterSource()
-                        .addValue("id", rule.id().toString())
+                        .addValue("id", rule.id())
                         .addValue("category", rule.category().name())
                         .addValue("maxAmount", rule.maxAmountInr())
                         .addValue("active", rule.active())
@@ -66,6 +66,6 @@ public class PolicyRuleRepository {
 
     public void deleteById(UUID id) {
         jdbc.update("DELETE FROM policy_rules WHERE id = :id",
-                new MapSqlParameterSource("id", id.toString()));
+                new MapSqlParameterSource("id", id));
     }
 }
