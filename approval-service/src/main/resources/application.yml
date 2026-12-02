@@ -5,7 +5,7 @@ spring:
   application:
     name: approval-service
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5434/approvaldb}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/approvaldb}
     username: ${DB_USER:approval_user}
     password: ${DB_PASS:approval_pass}
   flyway:

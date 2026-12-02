@@ -134,8 +134,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    deploy:
-      replicas: 2
 
   approval-service:
     build:

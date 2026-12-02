@@ -5,7 +5,7 @@ spring:
   application:
     name: reimbursement-service
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5435/reimbursementdb}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/reimbursementdb}
     username: ${DB_USER:reimb_user}
     password: ${DB_PASS:reimb_pass}
   flyway:
