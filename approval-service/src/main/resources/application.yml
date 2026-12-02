@@ -20,8 +20,27 @@ spring:
 expense-service:
   url: ${EXPENSE_SERVICE_URL:http://localhost:8081}
 
+messaging:
+  exchange:
+    expense-events: expense.events
+  queue:
+    expense-submitted: expense.submitted.approval
+    approval-approved: approval.approved.reimbursement
+  routing-key:
+    expense-submitted: expense.submitted
+    approval-approved: approval.approved
+
 management:
   endpoints:
     web:
       exposure:
         include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
