@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom'
+import { useUser } from '../context/UserContext'
 
 const links = [
   { to: '/expenses',       label: 'Expenses',       icon: '💳' },
@@ -8,6 +9,9 @@ const links = [
 ]
 
 export default function Sidebar() {
+  const { currentUser, setCurrentUser, USERS } = useUser()
+  const user = USERS.find(u => u.id === currentUser)
+
   return (
     <div className="w-56 flex-shrink-0 bg-slate-900 flex flex-col">
       <div className="p-5 border-b border-slate-700">
@@ -32,8 +36,18 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
-      <div className="p-4 border-t border-slate-700">
-        <p className="text-slate-500 text-xs">4 microservices · gRPC · RabbitMQ</p>
+      <div className="p-4 border-t border-slate-700 space-y-2">
+        <p className="text-slate-500 text-xs">Logged in as</p>
+        <select
+          value={currentUser}
+          onChange={e => setCurrentUser(e.target.value)}
+          className="w-full bg-slate-800 text-slate-200 text-xs rounded px-2 py-1.5 border border-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          {USERS.map(u => (
+            <option key={u.id} value={u.id}>{u.name}</option>
+          ))}
+        </select>
+        <p className="text-slate-600 text-xs">{user?.id}</p>
       </div>
     </div>
   )
