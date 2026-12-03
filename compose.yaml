@@ -9,8 +9,8 @@ services:
       - "5672:5672"
       - "15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "check_running"]
       interval: 10s
@@ -23,13 +23,13 @@ services:
     image: postgres:16-alpine
     container_name: es-expense-db
     environment:
-      POSTGRES_DB: expensedb
-      POSTGRES_USER: expense_user
-      POSTGRES_PASSWORD: expense_pass
+      POSTGRES_DB: ${EXPENSE_DB_NAME:-expensedb}
+      POSTGRES_USER: ${EXPENSE_DB_USER:-expense_user}
+      POSTGRES_PASSWORD: ${EXPENSE_DB_PASS:-expense_pass}
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U expense_user -d expensedb"]
+      test: ["CMD-SHELL", "pg_isready -U ${EXPENSE_DB_USER:-expense_user} -d ${EXPENSE_DB_NAME:-expensedb}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -40,13 +40,13 @@ services:
     image: postgres:16-alpine
     container_name: es-policy-db
     environment:
-      POSTGRES_DB: policydb
-      POSTGRES_USER: policy_user
-      POSTGRES_PASSWORD: policy_pass
+      POSTGRES_DB: ${POLICY_DB_NAME:-policydb}
+      POSTGRES_USER: ${POLICY_DB_USER:-policy_user}
+      POSTGRES_PASSWORD: ${POLICY_DB_PASS:-policy_pass}
     ports:
       - "5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U policy_user -d policydb"]
+      test: ["CMD-SHELL", "pg_isready -U ${POLICY_DB_USER:-policy_user} -d ${POLICY_DB_NAME:-policydb}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -57,13 +57,13 @@ services:
     image: postgres:16-alpine
     container_name: es-approval-db
     environment:
-      POSTGRES_DB: approvaldb
-      POSTGRES_USER: approval_user
-      POSTGRES_PASSWORD: approval_pass
+      POSTGRES_DB: ${APPROVAL_DB_NAME:-approvaldb}
+      POSTGRES_USER: ${APPROVAL_DB_USER:-approval_user}
+      POSTGRES_PASSWORD: ${APPROVAL_DB_PASS:-approval_pass}
     ports:
       - "5434:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U approval_user -d approvaldb"]
+      test: ["CMD-SHELL", "pg_isready -U ${APPROVAL_DB_USER:-approval_user} -d ${APPROVAL_DB_NAME:-approvaldb}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -74,13 +74,13 @@ services:
     image: postgres:16-alpine
     container_name: es-reimbursement-db
     environment:
-      POSTGRES_DB: reimbursementdb
-      POSTGRES_USER: reimb_user
-      POSTGRES_PASSWORD: reimb_pass
+      POSTGRES_DB: ${REIMB_DB_NAME:-reimbursementdb}
+      POSTGRES_USER: ${REIMB_DB_USER:-reimb_user}
+      POSTGRES_PASSWORD: ${REIMB_DB_PASS:-reimb_pass}
     ports:
       - "5435:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U reimb_user -d reimbursementdb"]
+      test: ["CMD-SHELL", "pg_isready -U ${REIMB_DB_USER:-reimb_user} -d ${REIMB_DB_NAME:-reimbursementdb}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -88,18 +88,21 @@ services:
       - reimbursement-db-data:/var/lib/postgresql/data
 
   # ── Business Services ──────────────────────────────────────────────────────
+  # Each service image is built multi-stage from the repo root so Maven can resolve
+  # the internal modules (common, contracts). `docker compose up --build` is one command.
 
   policy-service:
     build:
-      context: ./policy-service
+      context: .
+      dockerfile: policy-service/Dockerfile
     container_name: es-policy-service
     ports:
       - "8082:8082"
       - "9090:9090"
     environment:
-      DB_URL: jdbc:postgresql://policy-db:5432/policydb
-      DB_USER: policy_user
-      DB_PASS: policy_pass
+      DB_URL: jdbc:postgresql://policy-db:5432/${POLICY_DB_NAME:-policydb}
+      DB_USER: ${POLICY_DB_USER:-policy_user}
+      DB_PASS: ${POLICY_DB_PASS:-policy_pass}
     depends_on:
       policy-db:
         condition: service_healthy
@@ -111,15 +114,18 @@ services:
 
   expense-service:
     build:
-      context: ./expense-service
+      context: .
+      dockerfile: expense-service/Dockerfile
     container_name: es-expense-service
     ports:
       - "8081:8081"
     environment:
-      DB_URL: jdbc:postgresql://expense-db:5432/expensedb
-      DB_USER: expense_user
-      DB_PASS: expense_pass
+      DB_URL: jdbc:postgresql://expense-db:5432/${EXPENSE_DB_NAME:-expensedb}
+      DB_USER: ${EXPENSE_DB_USER:-expense_user}
+      DB_PASS: ${EXPENSE_DB_PASS:-expense_pass}
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-guest}
       POLICY_SERVICE_GRPC_HOST: policy-service
       POLICY_SERVICE_GRPC_PORT: 9090
     depends_on:
@@ -137,15 +143,18 @@ services:
 
   approval-service:
     build:
-      context: ./approval-service
+      context: .
+      dockerfile: approval-service/Dockerfile
     container_name: es-approval-service
     ports:
       - "8083:8083"
     environment:
-      DB_URL: jdbc:postgresql://approval-db:5432/approvaldb
-      DB_USER: approval_user
-      DB_PASS: approval_pass
+      DB_URL: jdbc:postgresql://approval-db:5432/${APPROVAL_DB_NAME:-approvaldb}
+      DB_USER: ${APPROVAL_DB_USER:-approval_user}
+      DB_PASS: ${APPROVAL_DB_PASS:-approval_pass}
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-guest}
       EXPENSE_SERVICE_URL: http://expense-service:8081
     depends_on:
       approval-db:
@@ -160,15 +169,18 @@ services:
 
   reimbursement-service:
     build:
-      context: ./reimbursement-service
+      context: .
+      dockerfile: reimbursement-service/Dockerfile
     container_name: es-reimbursement-service
     ports:
       - "8084:8084"
     environment:
-      DB_URL: jdbc:postgresql://reimbursement-db:5432/reimbursementdb
-      DB_USER: reimb_user
-      DB_PASS: reimb_pass
+      DB_URL: jdbc:postgresql://reimbursement-db:5432/${REIMB_DB_NAME:-reimbursementdb}
+      DB_USER: ${REIMB_DB_USER:-reimb_user}
+      DB_PASS: ${REIMB_DB_PASS:-reimb_pass}
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-guest}
       EXPENSE_SERVICE_URL: http://expense-service:8081
     depends_on:
       reimbursement-db:
