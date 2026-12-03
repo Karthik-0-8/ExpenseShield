@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '../api'
 import StatusBadge from '../components/StatusBadge'
+import { useUser } from '../context/UserContext'
 
 const fmt  = n  => n  != null ? `₹${Number(n).toLocaleString('en-IN')}` : '—'
 const short = id => id ? id.slice(0, 8) + '…' : '—'
 
 export default function ApprovalsPage() {
+  const { currentUser, role } = useUser()
   const [tasks, setTasks]       = useState([])
   const [loading, setLoading]   = useState(true)
   const [filter, setFilter]     = useState('PENDING')
@@ -106,10 +108,16 @@ export default function ApprovalsPage() {
                   <td className="px-4 py-3"><StatusBadge status={task.status} /></td>
                   <td className="px-4 py-3">
                     {task.status === 'PENDING' ? (
-                      <div className="flex gap-2">
-                        <button onClick={() => { setModal({ task, action: 'approve' }); setText('') }} className="text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2 py-1 rounded font-medium">Approve</button>
-                        <button onClick={() => { setModal({ task, action: 'reject' });  setText('') }} className="text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2 py-1 rounded font-medium">Reject</button>
-                      </div>
+                      role !== 'manager' ? (
+                        <span className="text-xs text-gray-400 italic">Only managers can approve</span>
+                      ) : task.employeeId === currentUser ? (
+                        <span className="text-xs text-amber-600 italic" title="You cannot approve your own expense">Cannot self-approve</span>
+                      ) : (
+                        <div className="flex gap-2">
+                          <button onClick={() => { setModal({ task, action: 'approve' }); setText('') }} className="text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2 py-1 rounded font-medium">Approve</button>
+                          <button onClick={() => { setModal({ task, action: 'reject' });  setText('') }} className="text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2 py-1 rounded font-medium">Reject</button>
+                        </div>
+                      )
                     ) : (
                       <span className="text-xs text-gray-400 italic">{task.reviewerComment || '—'}</span>
                     )}
