@@ -9,7 +9,7 @@
 #   3. Open      — circuit OPEN, calls fail fast without touching gRPC
 #   4. Recovery  — restart policy-service, circuit moves HALF-OPEN → CLOSED
 #
-# Requires: all services running, curl, python3
+# Requires: all services running via Docker Compose, curl, python3
 
 set -uo pipefail
 
@@ -17,7 +17,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 EXPENSE_URL="http://localhost:8081"
-POLICY_GRPC_PORT=9090
+POLICY_CONTAINER="es-policy-service"
+POLICY_HEALTH_URL="http://localhost:8082/actuator/health"
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'
@@ -35,10 +36,15 @@ ok()      { echo -e "  ${GREEN}✓${NC} $1"; }
 fail()    { echo -e "  ${RED}✗${NC} $1"; }
 info()    { echo -e "  ${YELLOW}→${NC} $1"; }
 
+# Locate the docker binary (not always on PATH in every shell)
+DOCKER=$(command -v docker 2>/dev/null \
+  || ls ~/.docker/bin/docker /usr/local/bin/docker /usr/bin/docker 2>/dev/null | head -1 \
+  || true)
+[[ -z "$DOCKER" ]] && { echo "docker not found — install Docker Desktop"; exit 1; }
+
 jget() { echo "$1" | python3 -c "import sys,json; print(json.load(sys.stdin).get('$2',''))" 2>/dev/null || true; }
 
 cb_state() {
-  # Read circuit breaker state from /actuator/circuitbreakers
   curl -sf "$EXPENSE_URL/actuator/circuitbreakers" 2>/dev/null | python3 -c "
 import sys,json
 print(json.load(sys.stdin).get('circuitBreakers',{}).get('policy-service',{}).get('state','UNKNOWN'))
@@ -53,15 +59,22 @@ print('state={state}  buffered={bufferedCalls}  failed={failedCalls}  notPermitt
 " 2>/dev/null || echo "(unavailable)"
 }
 
-policy_pid() {
-  # Find only the process LISTENING on the gRPC port (not gRPC clients connected to it)
-  lsof -ti tcp:$POLICY_GRPC_PORT -sTCP:LISTEN 2>/dev/null || true
+policy_running() {
+  # Returns 0 (true) if the container is running, 1 otherwise
+  [[ "$("$DOCKER" inspect -f '{{.State.Running}}' "$POLICY_CONTAINER" 2>/dev/null)" == "true" ]]
+}
+
+policy_healthy() {
+  local status
+  status=$(curl -sf "$POLICY_HEALTH_URL" 2>/dev/null \
+    | python3 -c "import sys,json; print(json.load(sys.stdin).get('status','DOWN'))" 2>/dev/null \
+    || echo "DOWN")
+  [[ "$status" == "UP" ]]
 }
 
 TS=$(date +%s)
 IDX=0
 new_draft() {
-  # IDX must be incremented BEFORE this is called (subshell can't modify outer IDX)
   curl -sf -X POST "$EXPENSE_URL/api/expenses" \
     -H "Content-Type: application/json" \
     -d "{\"employeeId\":\"CB-DEMO\",\"category\":\"TRAVEL\",\"amountInr\":5000,\"description\":\"CB demo $IDX\",\"receiptReference\":\"RCPT-CB-$TS-$IDX\"}" \
@@ -99,7 +112,6 @@ banner "Phase 1 — Baseline (policy-service UP)"
 step "Checking expense-service health..."
 H=$(curl -s "$EXPENSE_URL/actuator/health" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('status','DOWN'))" 2>/dev/null || echo "DOWN")
 if [[ "$H" == "DOWN" ]]; then
-  # Could be DOWN because circuit breaker is OPEN from a previous run — check if service responds
   PING=$(curl -sf --connect-timeout 3 "$EXPENSE_URL/api/expenses" 2>/dev/null && echo "OK" || echo "FAIL")
   if [[ "$PING" == "FAIL" ]]; then
     fail "expense-service is not responding — start it first"
@@ -112,16 +124,25 @@ if [[ "$H" == "DOWN" ]]; then
     H2=$(curl -s "$EXPENSE_URL/actuator/health" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('status','DOWN'))" 2>/dev/null || echo "DOWN")
     [[ "$H2" == "UP" ]] && { ok "expense-service is UP"; break; }
     echo "    ${i}s — health=$H2 circuit=$(cb_state)"
-    if [[ $i -eq 15 ]]; then
-      info "expense-service still $H2 — proceeding anyway (circuit will recover in demo)"
-    fi
+    [[ $i -eq 15 ]] && info "expense-service still $H2 — proceeding anyway"
   done
 else
   ok "expense-service is UP"
 fi
 
-POLICY_PIDS=$(policy_pid)
-[[ -n "$POLICY_PIDS" ]] && ok "policy-service running (PIDs: $(echo $POLICY_PIDS | tr '\n' ' '))" || { fail "policy-service not listening on :$POLICY_GRPC_PORT — start it first"; exit 1; }
+step "Checking policy-service container ($POLICY_CONTAINER)..."
+if policy_running; then
+  ok "Container $POLICY_CONTAINER is running"
+else
+  fail "Container $POLICY_CONTAINER is not running — start it with: docker compose up -d policy-service"
+  exit 1
+fi
+if policy_healthy; then
+  ok "policy-service health → UP"
+else
+  fail "policy-service health → DOWN (container is running but service not ready yet)"
+  exit 1
+fi
 
 step "Circuit breaker state before demo..."
 echo "    $(cb_stats)"
@@ -150,7 +171,7 @@ if [[ "$INIT_STATE" == "OPEN" ]]; then
   done
 fi
 if [[ "$INIT_STATE" != "CLOSED" ]]; then
-  fail "Circuit still $INIT_STATE — restart expense-service: mvn -pl expense-service spring-boot:run"
+  fail "Circuit still $INIT_STATE — restart expense-service: docker compose restart expense-service"
   exit 1
 fi
 ok "Circuit is CLOSED — ready for demo"
@@ -162,11 +183,12 @@ submit_and_show "Baseline" "$EXP_ID"
 # ─────────────────────────────────────────────────────────────────────────────
 banner "Phase 2 — Failure (stop policy-service, trip the circuit)"
 
-step "Stopping ALL policy-service processes (PIDs: $(echo $POLICY_PIDS | tr '\n' ' '))..."
-echo "$POLICY_PIDS" | xargs kill 2>/dev/null || true
-sleep 2
-NEW_PIDS=$(policy_pid)
-[[ -z "$NEW_PIDS" ]] && ok "policy-service fully stopped (port 9090 is free)" || fail "policy-service still running (PIDs $NEW_PIDS)"
+step "Stopping container $POLICY_CONTAINER..."
+"$DOCKER" stop "$POLICY_CONTAINER" > /dev/null
+sleep 1
+policy_running \
+  && fail "$POLICY_CONTAINER still running" \
+  || ok "$POLICY_CONTAINER stopped"
 
 info "Circuit breaker config: minimumNumberOfCalls=5, failureRateThreshold=50%"
 info "Need 5 failed calls to open the circuit (all 5 failures = 100% > 50%)"
@@ -200,23 +222,18 @@ info "Compare elapsed time: CLOSED→OPEN calls wait for gRPC timeout; OPEN call
 # ─────────────────────────────────────────────────────────────────────────────
 banner "Phase 4 — Recovery (restart policy-service)"
 
-step "Restarting policy-service..."
-nohup mvn -f "$PROJECT_DIR/pom.xml" -pl policy-service spring-boot:run -q >> /tmp/policy.log 2>&1 &
-RESTART_PID=$!
-info "policy-service restarting (PID $RESTART_PID) — waiting for it to come up..."
-
+step "Starting container $POLICY_CONTAINER..."
+"$DOCKER" start "$POLICY_CONTAINER" > /dev/null
+info "Waiting for policy-service to become healthy (up to 30s)..."
 for i in $(seq 1 15); do
   sleep 2
-  NEW_PIDS=$(policy_pid)
-  if [[ -n "$NEW_PIDS" ]]; then
-    ok "policy-service back up (PIDs: $(echo $NEW_PIDS | tr '\n' ' ')) after $((i*2))s"
+  if policy_healthy; then
+    ok "$POLICY_CONTAINER healthy after $((i*2))s"
     break
   fi
   echo "    ... still starting ($((i*2))s)"
+  [[ $i -eq 15 ]] && { fail "$POLICY_CONTAINER did not become healthy — check: docker logs $POLICY_CONTAINER"; exit 1; }
 done
-
-NEW_PIDS=$(policy_pid)
-[[ -z "$NEW_PIDS" ]] && { fail "policy-service did not come back — start it manually"; exit 1; }
 
 info "waitDurationInOpenState=10s — circuit will auto-transition OPEN→HALF-OPEN"
 info "permittedNumberOfCallsInHalfOpenState=3 — 3 probe calls needed to close circuit"
