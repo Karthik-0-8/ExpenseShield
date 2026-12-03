@@ -1,0 +1,63 @@
+# Approval Service — REST API (8083). 2 replicas: this is the target for the
+# self-healing demo (delete a pod, watch the ReplicaSet restore it while the other serves).
+# Consumes expense.submitted and publishes approval.approved.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: approval-service
+  namespace: expenseshield
+  labels: { app: approval-service }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: approval-service }
+  template:
+    metadata:
+      labels: { app: approval-service }
+    spec:
+      containers:
+        - name: approval-service
+          image: expenseshield/approval-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8083 }
+          env:
+            - name: DB_URL
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: APPROVAL_DB_URL } }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: APPROVAL_DB_USER } }
+            - name: DB_PASS
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: APPROVAL_DB_PASS } }
+            - name: RABBITMQ_HOST
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: RABBITMQ_HOST } }
+            - name: RABBITMQ_PORT
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: RABBITMQ_PORT } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASS
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: RABBITMQ_PASS } }
+            - name: EXPENSE_SERVICE_URL
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: EXPENSE_SERVICE_URL } }
+          startupProbe:
+            httpGet: { path: /actuator/health, port: 8083 }
+            failureThreshold: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: 8083 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /actuator/health, port: 8083 }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "250m", memory: "384Mi" }
+            limits: { cpu: "1", memory: "768Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: approval-service
+  namespace: expenseshield
+spec:
+  selector: { app: approval-service }
+  ports:
+    - { name: http, port: 8083, targetPort: 8083 }

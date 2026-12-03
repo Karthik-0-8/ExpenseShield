@@ -1,0 +1,277 @@
+# Four independent PostgreSQL instances — one per service (database-per-service pattern).
+# Each has its own PVC so data survives pod restarts/rescheduling.
+# ---------------------------------------------------------------------------- expense-db
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: expense-db-pvc
+  namespace: expenseshield
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: expense-db
+  namespace: expenseshield
+  labels: { app: expense-db }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: expense-db }
+  template:
+    metadata:
+      labels: { app: expense-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: EXPENSE_DB_NAME } }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: EXPENSE_DB_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: EXPENSE_DB_PASS } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "256Mi" }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: expense-db-pvc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: expense-db
+  namespace: expenseshield
+spec:
+  selector: { app: expense-db }
+  ports:
+    - port: 5432
+      targetPort: 5432
+# ---------------------------------------------------------------------------- policy-db
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: policy-db-pvc
+  namespace: expenseshield
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-db
+  namespace: expenseshield
+  labels: { app: policy-db }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: policy-db }
+  template:
+    metadata:
+      labels: { app: policy-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: POLICY_DB_NAME } }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: POLICY_DB_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: POLICY_DB_PASS } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "256Mi" }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: policy-db-pvc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policy-db
+  namespace: expenseshield
+spec:
+  selector: { app: policy-db }
+  ports:
+    - port: 5432
+      targetPort: 5432
+# ---------------------------------------------------------------------------- approval-db
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: approval-db-pvc
+  namespace: expenseshield
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: approval-db
+  namespace: expenseshield
+  labels: { app: approval-db }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: approval-db }
+  template:
+    metadata:
+      labels: { app: approval-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: APPROVAL_DB_NAME } }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: APPROVAL_DB_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: APPROVAL_DB_PASS } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "256Mi" }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: approval-db-pvc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: approval-db
+  namespace: expenseshield
+spec:
+  selector: { app: approval-db }
+  ports:
+    - port: 5432
+      targetPort: 5432
+# ---------------------------------------------------------------------------- reimbursement-db
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: reimbursement-db-pvc
+  namespace: expenseshield
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reimbursement-db
+  namespace: expenseshield
+  labels: { app: reimbursement-db }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: reimbursement-db }
+  template:
+    metadata:
+      labels: { app: reimbursement-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: REIMB_DB_NAME } }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: REIMB_DB_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: REIMB_DB_PASS } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "256Mi" }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: reimbursement-db-pvc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reimbursement-db
+  namespace: expenseshield
+spec:
+  selector: { app: reimbursement-db }
+  ports:
+    - port: 5432
+      targetPort: 5432

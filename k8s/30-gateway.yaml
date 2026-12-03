@@ -1,0 +1,78 @@
+# NGINX API Gateway (single entry point). Routes /api/* to the right service by cluster DNS.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-nginx-conf
+  namespace: expenseshield
+data:
+  nginx.conf: |
+    events { worker_connections 1024; }
+    http {
+      upstream expense-service       { server expense-service:8081; }
+      upstream policy-service        { server policy-service:8082; }
+      upstream approval-service      { server approval-service:8083; }
+      upstream reimbursement-service { server reimbursement-service:8084; }
+
+      server {
+        listen 80;
+
+        location /api/expenses       { proxy_pass http://expense-service;       proxy_set_header Host $host; }
+        location /api/policies       { proxy_pass http://policy-service;        proxy_set_header Host $host; }
+        location /api/approvals      { proxy_pass http://approval-service;      proxy_set_header Host $host; }
+        location /api/reimbursements { proxy_pass http://reimbursement-service; proxy_set_header Host $host; }
+
+        location /health {
+          return 200 'OK';
+          add_header Content-Type text/plain;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: expenseshield
+  labels: { app: gateway }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway }
+  template:
+    metadata:
+      labels: { app: gateway }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - { name: http, containerPort: 80 }
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          readinessProbe:
+            httpGet: { path: /health, port: 80 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 80 }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits: { cpu: "200m", memory: "128Mi" }
+      volumes:
+        - name: conf
+          configMap: { name: gateway-nginx-conf }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: expenseshield
+spec:
+  type: NodePort
+  selector: { app: gateway }
+  ports:
+    - { name: http, port: 80, targetPort: 80, nodePort: 30080 }

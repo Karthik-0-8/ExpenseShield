@@ -1,0 +1,53 @@
+# Policy Service — REST (8082) + gRPC (9090). Evaluated synchronously by expense-service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-service
+  namespace: expenseshield
+  labels: { app: policy-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: policy-service }
+  template:
+    metadata:
+      labels: { app: policy-service }
+    spec:
+      containers:
+        - name: policy-service
+          image: expenseshield/policy-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8082 }
+            - { name: grpc, containerPort: 9090 }
+          env:
+            - name: DB_URL
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: POLICY_DB_URL } }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: POLICY_DB_USER } }
+            - name: DB_PASS
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: POLICY_DB_PASS } }
+          startupProbe:
+            httpGet: { path: /actuator/health, port: 8082 }
+            failureThreshold: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: 8082 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /actuator/health, port: 8082 }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "250m", memory: "384Mi" }
+            limits: { cpu: "1", memory: "768Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policy-service
+  namespace: expenseshield
+spec:
+  selector: { app: policy-service }
+  ports:
+    - { name: http, port: 8082, targetPort: 8082 }
+    - { name: grpc, port: 9090, targetPort: 9090 }

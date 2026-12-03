@@ -1,0 +1,62 @@
+# Reimbursement Service — REST API (8084). Consumes approval.approved, runs a
+# (simulated) payment, and calls back expense-service to mark the expense REIMBURSED.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reimbursement-service
+  namespace: expenseshield
+  labels: { app: reimbursement-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: reimbursement-service }
+  template:
+    metadata:
+      labels: { app: reimbursement-service }
+    spec:
+      containers:
+        - name: reimbursement-service
+          image: expenseshield/reimbursement-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8084 }
+          env:
+            - name: DB_URL
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: REIMB_DB_URL } }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: REIMB_DB_USER } }
+            - name: DB_PASS
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: REIMB_DB_PASS } }
+            - name: RABBITMQ_HOST
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: RABBITMQ_HOST } }
+            - name: RABBITMQ_PORT
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: RABBITMQ_PORT } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASS
+              valueFrom: { secretKeyRef: { name: expenseshield-secrets, key: RABBITMQ_PASS } }
+            - name: EXPENSE_SERVICE_URL
+              valueFrom: { configMapKeyRef: { name: expenseshield-config, key: EXPENSE_SERVICE_URL } }
+          startupProbe:
+            httpGet: { path: /actuator/health, port: 8084 }
+            failureThreshold: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: 8084 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /actuator/health, port: 8084 }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "250m", memory: "384Mi" }
+            limits: { cpu: "1", memory: "768Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reimbursement-service
+  namespace: expenseshield
+spec:
+  selector: { app: reimbursement-service }
+  ports:
+    - { name: http, port: 8084, targetPort: 8084 }
