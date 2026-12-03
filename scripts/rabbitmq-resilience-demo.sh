@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ExpenseShield — RabbitMQ Failure Resilience Demo
+# ExpenseShield — RabbitMQ Failure Resilience Demo (Docker Compose)
 #
 # Demonstrates durable queue resilience: messages published while the consumer
 # (reimbursement-service) is down are retained in RabbitMQ and processed after restart.
@@ -13,12 +13,19 @@
 #                  → expense transitions to REIMBURSED
 #
 # Queue: approval.approved.reimbursement  (durable, bound to expense.events / approval.approved)
-# Requires: all 4 services + RabbitMQ running, curl, python3
+# Requires: the stack running via `docker compose up` (see README), plus curl + python3.
+#
+# NOTE: this drives the containerised service with `docker compose stop/start`.
+#       Do NOT kill by host PID — under Docker the host port is held by Docker Desktop's
+#       proxy, so `kill $(lsof -ti tcp:8084)` would take down Docker itself.
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+COMPOSE=(docker compose -f "$PROJECT_DIR/compose.yaml")
+REIMB_SERVICE="reimbursement-service"
+REIMB_CONTAINER="es-reimbursement-service"
 
 EXPENSE_URL="http://localhost:8081"
 APPROVAL_URL="http://localhost:8083"
@@ -26,7 +33,6 @@ REIMB_URL="http://localhost:8084"
 RABBITMQ_API="http://localhost:15672/api"
 RABBITMQ_USER="guest"
 RABBITMQ_PASS="guest"
-REIMB_PORT=8084
 QUEUE_NAME="approval.approved.reimbursement"
 
 GREEN='\033[0;32m'
@@ -47,7 +53,7 @@ info()   { echo -e "  ${YELLOW}→${NC} $1"; }
 
 jget() { echo "$1" | python3 -c "import sys,json; print(json.load(sys.stdin).get('$2',''))" 2>/dev/null || true; }
 
-reimb_pid() { lsof -ti tcp:$REIMB_PORT -sTCP:LISTEN 2>/dev/null || true; }
+reimb_running() { [[ "$(docker inspect -f '{{.State.Running}}' "$REIMB_CONTAINER" 2>/dev/null)" == "true" ]]; }
 
 queue_stats() {
   curl -sf -u "$RABBITMQ_USER:$RABBITMQ_PASS" \
@@ -67,7 +73,6 @@ TS=$(date +%s)
 IDX=0
 
 new_expense() {
-  # IDX must be incremented before calling this
   curl -sf -X POST "$EXPENSE_URL/api/expenses" \
     -H "Content-Type: application/json" \
     -d "{\"employeeId\":\"RMQ-DEMO\",\"category\":\"TRAVEL\",\"amountInr\":5000,\"description\":\"RMQ demo $IDX\",\"receiptReference\":\"RCPT-RMQ-$TS-$IDX\"}" \
@@ -100,12 +105,11 @@ for entry in "expense-service:$EXPENSE_URL" "approval-service:$APPROVAL_URL" "re
   status=$(curl -s "$url/actuator/health" 2>/dev/null | python3 -c "
 import sys,json; print(json.load(sys.stdin).get('status','DOWN'))" 2>/dev/null || echo "DOWN")
   if [[ "$status" == "UP" ]]; then ok "$name UP"
-  else fail "$name DOWN — start it first"; ALL_UP=false; fi
+  else fail "$name DOWN — start it first (docker compose up -d)"; ALL_UP=false; fi
 done
-# Check RabbitMQ management API
 rmq=$(curl -sf -u "$RABBITMQ_USER:$RABBITMQ_PASS" "$RABBITMQ_API/overview" 2>/dev/null | python3 -c "
 import sys,json; print(json.load(sys.stdin).get('rabbitmq_version','?'))" 2>/dev/null || echo "")
-[[ -n "$rmq" ]] && ok "RabbitMQ management API (v$rmq)" || { fail "RabbitMQ management API not reachable — is RabbitMQ running?"; ALL_UP=false; }
+[[ -n "$rmq" ]] && ok "RabbitMQ management API (v$rmq)" || { fail "RabbitMQ management API not reachable"; ALL_UP=false; }
 [[ "$ALL_UP" == "false" ]] && exit 1
 
 step "Queue state before demo..."
@@ -135,16 +139,17 @@ for i in $(seq 1 10); do
 done
 
 # ─────────────────────────────────────────────────────────────────────────────
-banner "Phase 2 — Failure (stop reimbursement-service)"
+banner "Phase 2 — Failure (stop reimbursement-service container)"
 
-REIMB_PIDS=$(reimb_pid)
-[[ -z "$REIMB_PIDS" ]] && { fail "reimbursement-service not found on :$REIMB_PORT"; exit 1; }
+reimb_running || { fail "$REIMB_CONTAINER is not running — start the stack first"; exit 1; }
 
-step "Stopping reimbursement-service (PIDs: $(echo $REIMB_PIDS | tr '\n' ' '))..."
-echo "$REIMB_PIDS" | xargs kill 2>/dev/null || true
-sleep 2
-NEW_PIDS=$(reimb_pid)
-[[ -z "$NEW_PIDS" ]] && ok "reimbursement-service stopped" || fail "Still running (PIDs $NEW_PIDS)"
+step "Stopping $REIMB_SERVICE via docker compose..."
+"${COMPOSE[@]}" stop "$REIMB_SERVICE" >/dev/null 2>&1
+for i in $(seq 1 10); do
+  reimb_running || break
+  sleep 1
+done
+reimb_running && { fail "container still running"; exit 1; } || ok "$REIMB_SERVICE stopped (container down)"
 
 info "RabbitMQ queue now has 0 consumers — messages will accumulate"
 echo "    $QUEUE_NAME: $(queue_stats)"
@@ -178,52 +183,46 @@ banner "Phase 3 — Verify message is queued in RabbitMQ"
 
 step "RabbitMQ queue stats (should show 1+ ready message, 0 consumers)..."
 QSTATS=$(curl -sf -u "$RABBITMQ_USER:$RABBITMQ_PASS" "$RABBITMQ_API/queues/%2F/$QUEUE_NAME" 2>/dev/null || echo "{}")
-MSG_COUNT=$(echo "$QSTATS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('messages_ready',0))" 2>/dev/null || echo "?")
+MSG_COUNT=$(echo "$QSTATS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('messages',0))" 2>/dev/null || echo "?")
 CONSUMERS=$(echo "$QSTATS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('consumers',0))" 2>/dev/null || echo "?")
 echo "    $QUEUE_NAME: $(queue_stats)"
 
 if [[ "$MSG_COUNT" -ge 1 ]] 2>/dev/null; then
   ok "$MSG_COUNT message(s) waiting in durable queue — will survive even a broker restart ✓"
 else
-  info "messages_ready=$MSG_COUNT (may already be 0 if approval-service pre-acked)"
+  info "messages=$MSG_COUNT (management stats refresh every few seconds; may lag)"
 fi
 [[ "$CONSUMERS" == "0" ]] && ok "0 consumers — no one is reading the queue right now ✓" || info "consumers=$CONSUMERS"
 
 info "Expense $EXP2_ID is still: $(exp_status "$EXP2_ID")"
 
 # ─────────────────────────────────────────────────────────────────────────────
-banner "Phase 4 — Recovery (restart reimbursement-service)"
+banner "Phase 4 — Recovery (restart reimbursement-service container)"
 
-step "Restarting reimbursement-service..."
-nohup mvn -f "$PROJECT_DIR/pom.xml" -pl reimbursement-service spring-boot:run -q >> /tmp/reimb.log 2>&1 &
-RESTART_PID=$!
-info "reimbursement-service restarting (PID $RESTART_PID) — waiting for it to come up..."
-
-for i in $(seq 1 15); do
+step "Starting $REIMB_SERVICE via docker compose..."
+"${COMPOSE[@]}" start "$REIMB_SERVICE" >/dev/null 2>&1
+info "waiting for it to become healthy..."
+for i in $(seq 1 45); do
   sleep 2
-  NEW_PIDS=$(reimb_pid)
-  if [[ -n "$NEW_PIDS" ]]; then
-    ok "reimbursement-service back up (PIDs: $(echo $NEW_PIDS | tr '\n' ' ')) after $((i*2))s"
-    break
-  fi
+  s=$(curl -s "$REIMB_URL/actuator/health" 2>/dev/null | python3 -c "
+import sys,json; print(json.load(sys.stdin).get('status','DOWN'))" 2>/dev/null || echo "DOWN")
+  if [[ "$s" == "UP" ]]; then ok "$REIMB_SERVICE back up after $((i*2))s"; break; fi
   echo "    ... still starting ($((i*2))s)"
-  [[ $i -eq 15 ]] && { fail "reimbursement-service did not come back — start it manually"; exit 1; }
+  [[ $i -eq 45 ]] && { fail "reimbursement-service did not come back — check: docker compose logs $REIMB_SERVICE"; exit 1; }
 done
 
 info "Service reconnected to RabbitMQ — consuming queued messages..."
-echo "    $QUEUE_NAME: $(queue_stats)"
 
 step "Waiting for queued event to be consumed → expense REIMBURSED (up to 20s)..."
 for i in $(seq 1 20); do
   sleep 1
   STATUS=$(exp_status "$EXP2_ID")
-  QSTATS_NOW=$(queue_stats)
-  echo "    ${i}s — expense=$STATUS  queue=$QSTATS_NOW"
+  echo "    ${i}s — expense=$STATUS  queue=$(queue_stats)"
   if [[ "$STATUS" == "REIMBURSED" ]]; then
     ok "Expense → REIMBURSED ✓  (queued event processed after restart)"
     break
   fi
-  [[ $i -eq 20 ]] && fail "Expense still $STATUS after 20s — check reimb service logs: tail /tmp/reimb.log"
+  [[ $i -eq 20 ]] && fail "Expense still $STATUS after 20s — check: docker compose logs $REIMB_SERVICE"
 done
 
 REIMB=$(curl -sf "$REIMB_URL/api/reimbursements/expense/$EXP2_ID" 2>/dev/null || echo "{}")

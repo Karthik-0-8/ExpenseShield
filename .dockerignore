@@ -1,0 +1,16 @@
+# Build context is the repo root (needed for the multi-module Maven build).
+# Keep the Docker build context small and reproducible.
+**/target/
+.git/
+.gitignore
+.idea/
+.vscode/
+*.iml
+# Frontend is not part of the service images
+frontend/node_modules/
+frontend/dist/
+# Not needed inside images
+k8s/
+docs/
+*.md
+.env
