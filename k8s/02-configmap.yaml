@@ -1,0 +1,24 @@
+# Non-secret application settings. Hostnames are Kubernetes Service DNS names
+# (the cluster acts as the service registry — services find each other by name, not IP).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: expenseshield-config
+  namespace: expenseshield
+data:
+  # Postgres database names
+  EXPENSE_DB_NAME: expensedb
+  POLICY_DB_NAME: policydb
+  APPROVAL_DB_NAME: approvaldb
+  REIMB_DB_NAME: reimbursementdb
+  # JDBC URLs (resolved via cluster DNS: <service>.<namespace>.svc.cluster.local)
+  EXPENSE_DB_URL: jdbc:postgresql://expense-db:5432/expensedb
+  POLICY_DB_URL: jdbc:postgresql://policy-db:5432/policydb
+  APPROVAL_DB_URL: jdbc:postgresql://approval-db:5432/approvaldb
+  REIMB_DB_URL: jdbc:postgresql://reimbursement-db:5432/reimbursementdb
+  # Messaging + inter-service endpoints
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  EXPENSE_SERVICE_URL: http://expense-service:8081
+  POLICY_SERVICE_GRPC_HOST: policy-service
+  POLICY_SERVICE_GRPC_PORT: "9090"
