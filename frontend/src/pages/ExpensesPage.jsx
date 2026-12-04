@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import StatusBadge from '../components/StatusBadge'
 import StatCard from '../components/StatCard'
@@ -21,6 +22,7 @@ function Toast({ toast }) {
 export default function ExpensesPage() {
   const { currentUser, role } = useUser()
   const isEmployee = role === 'employee'
+  const navigate = useNavigate()
 
   const [expenses, setExpenses]     = useState([])
   const [loading, setLoading]       = useState(true)
@@ -145,12 +147,15 @@ export default function ExpensesPage() {
                     <td className="px-4 py-3"><StatusBadge status={exp.policyOutcome} /></td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-400">{exp.receiptReference ?? '—'}</td>
                     <td className="px-4 py-3">
-                      {exp.status === 'DRAFT' && (
-                        <div className="flex gap-1.5">
+                      <div className="flex gap-1.5">
+                        {exp.status === 'DRAFT' && (<>
                           <button onClick={() => handleSubmit(exp.id)} className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded font-medium transition-colors">Submit</button>
                           <button onClick={() => handleDelete(exp.id)} className="text-xs text-gray-400 hover:text-red-600 hover:bg-red-50 px-2.5 py-1 rounded font-medium transition-colors">Delete</button>
-                        </div>
-                      )}
+                        </>)}
+                        {exp.status !== 'DRAFT' && (
+                          <button onClick={() => navigate(`/claim/${exp.id}`)} className="text-xs text-indigo-600 hover:bg-indigo-50 px-2.5 py-1 rounded font-medium transition-colors">View</button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

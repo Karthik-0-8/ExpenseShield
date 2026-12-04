@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import StatusBadge from '../components/StatusBadge'
 import StatCard from '../components/StatCard'
@@ -10,6 +11,7 @@ const short = id => id ? id.slice(0, 8) + '…' : '—'
 export default function ReimbursementsPage() {
   const { currentUser, role } = useUser()
   const isEmployee = role === 'employee'
+  const navigate = useNavigate()
 
   const [items, setItems]     = useState([])
   const [loading, setLoading] = useState(true)
@@ -62,7 +64,7 @@ export default function ReimbursementsPage() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100">
-                  {['Expense', 'Employee', 'Amount', 'Status', 'Payment Ref', 'Processed At'].map(h => (
+                  {['Expense', 'Employee', 'Amount', 'Status', 'Payment Ref', 'Processed At', ''].map(h => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider bg-gray-50/50">{h}</th>
                   ))}
                 </tr>
@@ -77,6 +79,12 @@ export default function ReimbursementsPage() {
                     <td className="px-4 py-3 font-mono text-xs text-gray-500">{r.paymentReference || '—'}</td>
                     <td className="px-4 py-3 text-xs text-gray-400">
                       {r.processedAt ? new Date(r.processedAt).toLocaleString('en-IN') : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button onClick={() => navigate(`/claim/${r.expenseId}`)}
+                        className="text-xs text-indigo-600 hover:bg-indigo-50 px-2.5 py-1 rounded font-medium transition-colors">
+                        View
+                      </button>
                     </td>
                   </tr>
                 ))}
