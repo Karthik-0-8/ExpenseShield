@@ -6,6 +6,7 @@ import ExpensesPage from './pages/ExpensesPage'
 import PoliciesPage from './pages/PoliciesPage'
 import ApprovalsPage from './pages/ApprovalsPage'
 import ReimbursementsPage from './pages/ReimbursementsPage'
+import ClaimDetailPage from './pages/ClaimDetailPage'
 
 function ProtectedRoute({ children }) {
   const { role } = useUser()
@@ -25,6 +26,7 @@ function Layout() {
             <Route path="/policies" element={<ProtectedRoute><PoliciesPage /></ProtectedRoute>} />
             <Route path="/approvals" element={<ProtectedRoute><ApprovalsPage /></ProtectedRoute>} />
             <Route path="/reimbursements" element={<ReimbursementsPage />} />
+            <Route path="/claim/:expenseId" element={<ClaimDetailPage />} />
           </Routes>
         </main>
       </div>

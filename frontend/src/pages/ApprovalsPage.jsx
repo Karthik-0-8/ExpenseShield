@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import StatusBadge from '../components/StatusBadge'
 import StatCard from '../components/StatCard'
@@ -19,6 +20,7 @@ function Toast({ toast }) {
 
 export default function ApprovalsPage() {
   const { currentUser, role } = useUser()
+  const navigate = useNavigate()
 
   const [tasks, setTasks]     = useState([])
   const [loading, setLoading] = useState(true)
@@ -127,7 +129,11 @@ export default function ApprovalsPage() {
                           </div>
                         )
                       ) : (
-                        <span className="text-xs text-gray-300 italic">{task.reviewerComment || '—'}</span>
+                        <div className="flex items-center gap-2 justify-end">
+                          <span className="text-xs text-gray-300 italic truncate max-w-[120px]" title={task.reviewerComment}>{task.reviewerComment || '—'}</span>
+                          <button onClick={() => navigate(`/claim/${task.expenseId}`)}
+                            className="text-xs text-indigo-600 hover:bg-indigo-50 px-2.5 py-1 rounded font-medium transition-colors flex-shrink-0">View</button>
+                        </div>
                       )}
                     </td>
                   </tr>
