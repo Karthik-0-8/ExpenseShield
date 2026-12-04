@@ -2,18 +2,18 @@ import { createContext, useContext, useState } from 'react'
 
 const UserContext = createContext(null)
 
-const USERS = [
-  { id: 'EMP-001', name: 'Alice (Employee)', role: 'employee' },
-  { id: 'EMP-002', name: 'Bob (Employee)',   role: 'employee' },
-  { id: 'MGR-001', name: 'Carol (Manager)',  role: 'manager' },
-  { id: 'MGR-002', name: 'David (Manager)',  role: 'manager' },
+export const USERS = [
+  { id: 'EMP-001', name: 'Alice',  role: 'employee' },
+  { id: 'EMP-002', name: 'Bob',    role: 'employee' },
+  { id: 'ADM-001', name: 'Carol',  role: 'admin' },
+  { id: 'ADM-002', name: 'David',  role: 'admin' },
 ]
 
 export function UserProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(USERS[0].id)
-  const user = USERS.find(u => u.id === currentUser)
+  const [currentUserId, setCurrentUserId] = useState(USERS[0].id)
+  const user = USERS.find(u => u.id === currentUserId) ?? USERS[0]
   return (
-    <UserContext.Provider value={{ currentUser, setCurrentUser, USERS, role: user?.role }}>
+    <UserContext.Provider value={{ currentUser: user.id, user, setCurrentUserId, USERS, role: user.role }}>
       {children}
     </UserContext.Provider>
   )
